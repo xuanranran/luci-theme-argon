@@ -81,20 +81,26 @@
 		if (!source || source == 'none')
 			return null;
 
-		const url = ubus.call("luci.argon_wallpaper", "get_url")?.url;
+		const result = ubus.call("luci.argon_wallpaper", "get_url");
+		const url = result?.url;
 		if (type(url) != 'string' || !match(url, /^https:\/\/[^[:space:]"'<>]+$/))
 			return null;
 
 		const bing = source == 'bing' && match(url, /^https:\/\/(www\.bing\.com|cn\.bing\.com)(\/th\?id=.+)$/);
 		const mirror = bing ? (bing[1] == 'www.bing.com' ? 'cn.bing.com' : 'www.bing.com') : null;
-		return {url, mirrorUrl: mirror ? 'https://' + mirror + bing[2] : null};
+		const fallback = result?.fallback;
+		return {
+			url,
+			mirrorUrl: mirror ? 'https://' + mirror + bing[2] : null,
+			fallback: type(fallback) == 'string' && match(fallback, /^https:\/\/w\.wallhaven\.cc\/full\/[^[:space:]"'<>]+$/) ? fallback : null
+		};
 	}
 
 	const boardinfo = ubus.call("system", "board");
 	const hostname = striptags(boardinfo?.hostname ?? '?');
 	const themeDir = media + "/background/";
-const localBackground = selectLocalBackground(themeDir);
-const onlineBackground = selectOnlineBackground();
+	const localBackground = selectLocalBackground(themeDir);
+	const onlineBackground = selectOnlineBackground();
 
 %}
 <!-- Login Page Start -->
@@ -178,32 +184,53 @@ const onlineBackground = selectOnlineBackground();
 	{% if (onlineBackground): %}
 	<div id="argon-online-wallpaper" class="main-bg" hidden aria-hidden="true"
 		data-url="{{ entityencode(onlineBackground.url, true) }}"
+		{% if (onlineBackground.fallback): %}data-fallback="{{ entityencode(onlineBackground.fallback, true) }}"{% endif %}
 		{% if (onlineBackground.mirrorUrl): %}data-mirror="{{ entityencode(onlineBackground.mirrorUrl, true) }}"{% endif %}></div>
 	<script>
 		document.addEventListener('DOMContentLoaded', function() {
 			const online = document.getElementById('argon-online-wallpaper');
 			const local = document.getElementById('argon-local-wallpaper');
-			const image = new Image();
-			image.alt = '';
-			image.decoding = 'async';
-			image.onload = function() {
-				if (local.contains(document.activeElement))
+			const { url, mirror, fallback } = online.dataset;
+			const candidates = [url];
+			if (mirror) {
+				candidates.push(mirror);
+				if (url.endsWith('_UHD.jpg'))
+					candidates.push(...candidates.map(src => src.replace(/_UHD\.jpg$/, '_1920x1080.jpg')));
+			}
+			if (fallback)
+				candidates.push(fallback);
+
+			function loadNext() {
+				if (!candidates.length)
 					return;
-				const video = local.querySelector('video');
-				if (video)
-					video.pause();
-				online.appendChild(image);
-				online.hidden = false;
-				local.remove();
-			};
-			image.onerror = function() {
-				const mirror = online.dataset.mirror;
-				if (mirror) {
-					delete online.dataset.mirror;
-					image.src = mirror;
+				const src = candidates.shift();
+				const image = new Image();
+				image.alt = '';
+				image.decoding = 'async';
+				const timer = setTimeout(retry, 15000);
+				function retry() {
+					clearTimeout(timer);
+					image.onload = image.onerror = null;
+					image.removeAttribute('src');
+					loadNext();
 				}
-			};
-			image.src = online.dataset.url;
+				image.onerror = retry;
+				image.onload = function() {
+					clearTimeout(timer);
+					if (mirror && src.endsWith('_UHD.jpg') && (image.naturalWidth < 3840 || image.naturalHeight < 2160))
+						return retry();
+					if (local.contains(document.activeElement))
+						return;
+					const video = local.querySelector('video');
+					if (video)
+						video.pause();
+					online.appendChild(image);
+					online.hidden = false;
+					local.remove();
+				};
+				image.src = src;
+			}
+			loadNext();
 		}, { once: true });
 	</script>
 	{% endif %}
