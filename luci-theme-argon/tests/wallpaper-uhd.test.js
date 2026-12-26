@@ -7,10 +7,60 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\r\n/g, '\n');
-const template = read('ucode/template/themes/argon/sysauth.ut');
+const template = read('ucode/template/themes/argon/wallpaper.ut');
 const rpc = read('root/usr/libexec/rpcd/luci.argon_wallpaper');
 const defaults = read('root/etc/uci-defaults/30_luci-theme-argon');
 const script = template.match(/<script>(\s*document\.addEventListener\('DOMContentLoaded',[\s\S]+?)<\/script>/)[1];
+const player = template.match(/<script>([\s\S]+?)<\/script>/)[1];
+
+test('Login and admin share one wallpaper loader outside the SPA view', () => {
+	const header = read('ucode/template/themes/argon/header.ut');
+	const login = read('ucode/template/themes/argon/sysauth.ut');
+	assert.match(header, /ctx\.authsession && has_argon_config && .*'main_background'\) == '1'/);
+	assert.match(header, /!glass \? 'sharp' : mobile_glass \? 'glass' : 'desktop-glass'/);
+	assert.match(header, /if \(wallpaper\):[^]*?\/wallpaper", \{ cfg: cfg, admin_wallpaper: true/);
+	assert.ok(header.indexOf('id="argon-admin-wallpaper"') < header.indexOf('id="maincontent"'));
+	assert.match(login, /\/wallpaper", \{ cfg: cfg, admin_wallpaper: false/);
+});
+
+for (const admin of [false, true]) {
+	test((admin ? 'Admin' : 'Login') + ' video respects reduced motion, explicit play and visibility', () => {
+		const video = Object.assign(new EventTarget(), {
+			muted: true, paused: true, isConnected: true,
+			play() { this.paused = false; },
+			pause() { this.paused = true; }
+		});
+		const button = () => Object.assign(new EventTarget(), {
+			classList: { toggle() {}, contains: () => true, remove() {} },
+			dataset: {}, setAttribute() {}
+		});
+		const play = button(), sound = button();
+		const controls = { querySelector: s => s === '.playback-control' ? play : sound };
+		const preference = Object.assign(new EventTarget(), { matches: true });
+		let moved = false;
+		const document = Object.assign(new EventTarget(), {
+			hidden: false,
+			getElementById: id => id === 'argon-admin-wallpaper' ? admin :
+				id === 'argon-wallpaper-controls' ? controls : video,
+			querySelector: () => ({ prepend(node) { moved = node === controls; } })
+		});
+		new Function('document', 'window', player)(document, { matchMedia: () => preference });
+		document.dispatchEvent(new Event('DOMContentLoaded'));
+		assert.equal(moved, admin);
+		assert.equal(video.paused, true);
+		play.dispatchEvent(new Event('click'));
+		assert.equal(video.paused, false);
+		sound.dispatchEvent(new Event('click'));
+		assert.equal(video.muted, false);
+		document.hidden = true;
+		document.dispatchEvent(new Event('visibilitychange'));
+		assert.equal(video.paused, true);
+		document.hidden = false;
+		video.isConnected = false;
+		document.dispatchEvent(new Event('visibilitychange'));
+		assert.equal(video.paused, true);
+	});
+}
 
 function page(dataset) {
 	const requests = [];
@@ -19,7 +69,7 @@ function page(dataset) {
 	const online = { dataset, hidden: true, appendChild(img) { this.img = img; } };
 	const document = {
 		addEventListener(event, fn) { assert.equal(event, 'DOMContentLoaded'); fn(); },
-		getElementById: id => id === 'argon-online-wallpaper' ? online : local
+		getElementById: id => id === 'argon-online-wallpaper' ? online : id === 'argon-local-wallpaper' ? local : null
 	};
 	class Image {
 		constructor() { requests.push(this); }

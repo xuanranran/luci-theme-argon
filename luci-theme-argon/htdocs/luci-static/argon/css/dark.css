@@ -166,6 +166,15 @@ header::after {
   background-attachment: fixed;
 }
 
+body[data-argon-wallpaper] {
+  --wallpaper-veil: 0, 0, 0;
+  --wallpaper-panel: 36, 36, 36;
+  --wallpaper-floor: .76;
+  --wallpaper-blur: var(--blur-radius-dark);
+  --wallpaper-opacity: var(--blur-opacity-dark);
+  --wallpaper-control: #eee;
+}
+
 h2 {
   color: #ccc;
   background: #242424;
