@@ -9,6 +9,7 @@ const test = require('node:test');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').replace(/\r\n/g, '\n');
 const template = read('ucode/template/themes/argon/sysauth.ut');
 const rpc = read('root/usr/libexec/rpcd/luci.argon_wallpaper');
+const defaults = read('root/etc/uci-defaults/30_luci-theme-argon');
 const script = template.match(/<script>(\s*document\.addEventListener\('DOMContentLoaded',[\s\S]+?)<\/script>/)[1];
 
 function page(dataset) {
@@ -90,5 +91,48 @@ test('Wallhaven: use a new cache and retain exact/tag queries at both resolution
 		const mock = 'case "$*" in *"' + prefix + '3840x2160&"*) echo https://w.wallhaven.cc/full/ab/4k.jpg ;; *"' + prefix + '1920x1080&"*) echo https://w.wallhaven.cc/full/ab/hd.jpg ;; esac';
 		assert.deepEqual(fetchFrom(source, mock, exact), ['/var/run/argon_' + source + '_uhd.url',
 			'https://w.wallhaven.cc/full/ab/4k.jpg', 'https://w.wallhaven.cc/full/ab/hd.jpg']);
+	}
+});
+
+function runFixture(input) {
+	const run = spawnSync(process.platform === 'win32' ? 'bash' : 'sh', ['-s'], { input, encoding: 'utf8' });
+	assert.equal(run.status, 0, run.stderr);
+	return run.stdout.trim();
+}
+
+test('Wallpaper provider credentials do not cross providers or reuse the legacy field', () => {
+	const selection = rpc.slice(rpc.indexOf('WEB_PIC_SRC='), rpc.indexOf('CACHE='));
+	for (const [source, expected] of [['bing', ''], ['none', ''], ['wallhaven', 'wallhaven'],
+		['wallhaven_42', 'wallhaven'], ['unsplash_2', 'unsplash'], ['wallhaven_invalid', '']]) {
+		const fixture = [
+			'uci() { case "$3" in',
+			'*.online_wallpaper) echo ' + source + ' ;;',
+			'*.wallhaven_api_key) echo wallhaven ;;',
+			'*.unsplash_api_key) echo unsplash ;;',
+			'*.use_api_key) echo shared ;;',
+			'*) return 1 ;; esac; }',
+			selection, 'echo "$API_KEY"'
+		].join('\n');
+		assert.equal(runFixture(fixture), expected);
+	}
+});
+
+test('Upgrade isolates unassigned credentials and never overwrites an existing field', () => {
+	for (const [source, existing, destination] of [
+		['unsplash_3', '', 'unsplash_api_key'],
+		['wallhaven', '', 'legacy_wallpaper_api_key'],
+		['bing', '', 'legacy_wallpaper_api_key'],
+		['unsplash', 'unsplash_api_key', 'legacy_wallpaper_api_key'],
+		['wallhaven', 'legacy_wallpaper_api_key', '']
+	]) {
+		const fixture = [
+			'PKG_UPGRADE=1',
+			'uci() { case "$1" in',
+			'-q) case "$3" in *.use_api_key) return 0 ;; *.online_wallpaper) echo ' + source +
+				' ;; *.' + existing + ') return 0 ;; *) return 1 ;; esac ;;',
+			'rename) echo "${2#*=}" ;; commit) : ;; *) exit 1 ;; esac; }',
+			defaults
+		].join('\n');
+		assert.equal(runFixture(fixture), destination);
 	}
 });

@@ -18,9 +18,12 @@ unsplash_*|wallhaven_*)
 *) WEB_PIC_SRC=none ;;
 esac
 
-# API_KEY is used by Unsplash and Wallhaven when configured.
-# EXACT_RESO is used for exact resolution by default, if not use 'atleast' instead of 'resolutions'
-API_KEY="$(uci -q get argon.@global[0].use_api_key)"
+# Only use credentials explicitly assigned to the selected provider.
+API_KEY=
+case "$WEB_PIC_SRC" in
+	unsplash|unsplash_*) API_KEY="$(uci -q get 'argon.@global[0].unsplash_api_key')" ;;
+	wallhaven|wallhaven_*) API_KEY="$(uci -q get 'argon.@global[0].wallhaven_api_key')" ;;
+esac
 EXACT_RESO="$(uci -q get argon.@global[0].use_exact_resolution || echo '1')"
 
 CACHE="/var/run/argon_${WEB_PIC_SRC}.url"

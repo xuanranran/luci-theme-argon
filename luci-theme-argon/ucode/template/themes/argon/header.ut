@@ -188,9 +188,10 @@
 
 	<a class="skip-link" href="#maincontent">{{ _('Skip to content') }}</a>
 	<div class="main">
-		<div class="main-left" id="mainmenu"{% if (!ctx.authsession): %} style="display:none"{% endif %}>
+		<div class="main-left" id="mainmenu" role="navigation" aria-label="{{ entityencode(_('Navigation'), true) }}"{% if (!ctx.authsession): %} style="display:none"{% endif %}>
 			<div class="sidenav-header d-flex align-items-center">
 				<a class="brand" href="/">{{ hostname }}</a>
+				<button type="button" class="sidebar-close" aria-label="{{ entityencode(_('Close'), true) }}">&times;</button>
 				<div class="ml-auto">
 					<!-- Sidenav toggler -->
 					<div class="sidenav-toggler d-none d-xl-block active" data-action="sidenav-unpin"
@@ -209,7 +210,7 @@
 				<div class="fill">
 					<div class="container">
 						<div class="flex1">
-							<a class="showSide" href="#mainmenu" role="button" aria-label="{{ entityencode(_('Toggle navigation'), true) }}" aria-controls="mainmenu" aria-expanded="false"></a>
+							<button class="showSide" type="button" aria-label="{{ entityencode(_('Toggle navigation'), true) }}" aria-controls="mainmenu" aria-expanded="false"></button>
 							<a class="brand" href="/">{{ hostname }}</a>
 						</div>
 						<div class="header-actions">
